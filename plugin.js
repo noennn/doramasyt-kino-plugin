@@ -1,4 +1,5 @@
 const BASE = "https://www.doramasyt.com";
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
 function absUrl(u) {
   if (!u) return u;
@@ -154,16 +155,49 @@ export async function episodes(ref) {
   return { series, episodes: out };
 }
 
-async function resolveServer(episodeUrl, srv) {
-  const reproductorUrl = BASE + "/reproductor?video=" + srv.enc + "&player=" + encodeURIComponent(srv.name) + "&token=";
-  const page = await kino.browser.capture(reproductorUrl, { timeoutMs: 18000 });
+function unpack(p, a, c, k) {
+  while (c--) {
+    if (k[c]) {
+      p = p.replace(new RegExp("\\b" + c.toString(a) + "\\b", "g"), k[c]);
+    }
+  }
+  return p;
+}
+
+async function fetchEmbedHtml(url) {
+  const r = await kino.fetch(url, { maxBytes: 2000000, headers: { "User-Agent": UA, "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "es-ES,es;q=0.9,en;q=0.8" } });
+  if (!r.ok) throw kino.error("unavailable", "embed http " + r.status);
+  return r.text();
+}
+
+async function directExtract(name, embedUrl) {
+  const n = (name || "").toLowerCase();
+  if (n.indexOf("mp4upload") !== -1) {
+    const html = await fetchEmbedHtml(embedUrl);
+    const m = html.match(/src:\s*"(https:\/\/[^"]+\.mp4[^"]*)"/) || html.match(/src="(https:\/\/[^"]+\.mp4[^"]*)"/);
+    if (m) return { url: m[1], headers: { "Referer": "https://www.mp4upload.com/", "User-Agent": UA } };
+  }
+  if (n.indexOf("mixdrop") !== -1) {
+    const html = await fetchEmbedHtml(embedUrl);
+    const packed = html.match(/\}\('([^']*)',(\d+),(\d+),'([^']*)'\.split\('\|'\)/);
+    if (packed) {
+      const out = unpack(packed[1], parseInt(packed[2]), parseInt(packed[3]), packed[4].split("|"));
+      const w = out.match(/MDCore\.wurl="([^"]+)"/);
+      if (w) {
+        let u = w[1];
+        if (u.indexOf("//") === 0) u = "https:" + u;
+        return { url: u, headers: { "Referer": "https://mixdrop.top/", "User-Agent": UA } };
+      }
+    }
+  }
+  return null;
+}
+
+function mediaStream(page) {
   const media = (page && page.media) ? page.media : [];
   if (!media.length) throw kino.error("timeout", "no media");
   const first = media[0];
-  const stream = {
-    url: first.url,
-    headers: first.headers || {},
-  };
+  const stream = { url: first.url, headers: first.headers || {} };
   if (first.mime) stream.mime = first.mime;
   if (page.subtitles && page.subtitles.length) {
     stream.subtitles = page.subtitles.map((s) => ({ url: s.url, lang: "es" }));
@@ -171,7 +205,46 @@ async function resolveServer(episodeUrl, srv) {
   return stream;
 }
 
+function deadEmbed(url) {
+  return /\/\/(www\.)?(uqload\.to|luluvdo\.com|mixdrop\.is)\//i.test(url);
+}
+
+async function reproductorIframe(srv) {
+  const url = BASE + "/reproductor?video=" + srv.enc + "&player=" + encodeURIComponent(srv.name) + "&token=";
+  try {
+    const html = await fetchEmbedHtml(url);
+    const m = html.match(/<iframe[^>]+src="([^"]+)"/i);
+    if (m) {
+      let src = m[1];
+      if (src.indexOf("//") === 0) src = "https:" + src;
+      else if (src.indexOf("/") === 0) src = BASE + src;
+      return { url, iframe: src };
+    }
+  } catch (e) {}
+  return { url, iframe: "" };
+}
+
+async function resolveServer(srv, deadline) {
+  const repro = await reproductorIframe(srv);
+  if (repro.iframe) {
+    try {
+      const direct = await directExtract(srv.name, repro.iframe);
+      if (direct) return direct;
+    } catch (e) {}
+    if (deadEmbed(repro.iframe)) throw kino.error("unavailable", "dead embed host");
+    const left = Math.max(1000, Math.min(25000, deadline - Date.now()));
+    try {
+      return mediaStream(await kino.browser.capture(repro.iframe, { timeoutMs: left }));
+    } catch (e) {
+      if (e.code !== "blocked" && e.code !== "unavailable") throw e;
+    }
+  }
+  const left2 = Math.max(1000, Math.min(25000, deadline - Date.now()));
+  return mediaStream(await kino.browser.capture(repro.url, { timeoutMs: left2 }));
+}
+
 export async function resolve(ref) {
+  const deadline = Date.now() + 70000;
   let chosen = null;
   let episodeUrl = ref;
   if (typeof ref === "string" && ref.indexOf("|") !== -1) {
@@ -192,27 +265,44 @@ export async function resolve(ref) {
 
   if (chosen !== null) {
     const srv = servers[parseInt(chosen)] || servers[0];
-    return await resolveServer(episodeUrl, srv);
+    return await resolveServer(srv, deadline);
   }
 
-  for (let i = 0; i < servers.length; i++) {
+  const priority = (s) => {
+    const n = (s.name || "").toLowerCase();
+    if (n.indexOf("mp4upload") !== -1) return 0;
+    if (n.indexOf("mixdrop") !== -1) return 1;
+    if (n.indexOf("voe") !== -1) return 2;
+    if (n.indexOf("filemoon") !== -1) return 3;
+    if (n.indexOf("listeamed") !== -1) return 4;
+    if (n.indexOf("doodstream") !== -1) return 5;
+    if (n.indexOf("ok") !== -1) return 6;
+    if (n.indexOf("swhoi") !== -1) return 7;
+    if (n.indexOf("uqload") !== -1) return 8;
+    if (n.indexOf("luluvdo") !== -1) return 9;
+    return 10;
+  };
+  const ordered = servers.slice().sort((a, b) => priority(a) - priority(b));
+
+  for (let i = 0; i < ordered.length; i++) {
+    if (Date.now() >= deadline) break;
     try {
-      const stream = await resolveServer(episodeUrl, servers[i]);
+      const stream = await resolveServer(ordered[i], deadline);
       const alternatives = servers
-        .filter((s, idx) => idx !== i)
+        .filter((s) => s.id !== ordered[i].id)
         .slice(0, 8)
         .map((s) => ({ label: s.name, ref: episodeUrl + "|" + s.id }));
       const ret = {
         url: stream.url,
         headers: stream.headers,
-        label: servers[i].name,
+        label: ordered[i].name,
         alternatives,
       };
       if (stream.mime) ret.mime = stream.mime;
       if (stream.subtitles) ret.subtitles = stream.subtitles;
       return ret;
     } catch (e) {
-      if ((e.code === "blocked" || e.code === "timeout") && i < 2) continue;
+      if (e.code === "blocked" || e.code === "timeout" || e.code === "unavailable" || e.code === "busy" || e.code === "rate_limited") continue;
       throw e;
     }
   }
