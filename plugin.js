@@ -58,14 +58,36 @@ export async function home() {
   try {
     const html = await fetchText("/doramas");
     const items = parseCards(html).slice(0, 24);
-    if (items.length) rows.push({ id: "doramas", title: "Doramas", items });
+    if (items.length) rows.push({ id: "doramas", title: "Doramas", ref: "/doramas", items });
   } catch (e) {}
   try {
     const html = await fetchText("/peliculas");
     const items = parseCards(html).slice(0, 24);
-    if (items.length) rows.push({ id: "peliculas", title: "Películas", items });
+    if (items.length) rows.push({ id: "peliculas", title: "Películas", ref: "/peliculas", items });
   } catch (e) {}
   return rows;
+}
+
+export async function categories() {
+  return [
+    { id: "doramas", title: "Doramas", ref: "/doramas" },
+    { id: "peliculas", title: "Películas", ref: "/peliculas" },
+  ];
+}
+
+export async function browse(ref, cursor) {
+  const base = (typeof ref === "string" && ref) ? ref : "/doramas";
+  const p = cursor ? Math.max(1, parseInt(cursor)) : 1;
+  const url = base + (base.indexOf("?") === -1 ? "?" : "&") + "p=" + p;
+  const html = await fetchText(url);
+  const items = parseCards(html);
+  let next = null;
+  const nums = Array.from(html.matchAll(/[?&]p=(\d+)/g)).map((x) => parseInt(x[1]));
+  if (nums.length) {
+    const max = Math.max.apply(null, nums);
+    if (p < max) next = String(p + 1);
+  }
+  return { items, next };
 }
 
 function parseSeriesInfo(html, ref) {
