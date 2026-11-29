@@ -223,13 +223,23 @@ function voeDecode(raw) {
 }
 
 async function voeExtract(embedUrl) {
-  let html = await fetchEmbedHtml(embedUrl);
+  let html = null;
+  if (kino.browser && typeof kino.browser.page === "function") {
+    try {
+      const page = await kino.browser.page(embedUrl, { waitFor: "", timeoutMs: 20000 });
+      if (page && page.html) html = page.html;
+    } catch (e) {}
+  }
+  if (!html) {
+    try { html = await fetchEmbedHtml(embedUrl); } catch (e) {}
+  }
+  if (!html) return null;
   const redir = html.match(/window\.location(?:\.href)?\s*=\s*["']([^"']+)["']/i) || html.match(/window\.location\.replace\(\s*["']([^"']+)["']/i);
-  if (redir) {
+  if (redir && !/<script[^>]*type="application\/json"/i.test(html)) {
     let target = redir[1];
     if (target.indexOf("//") === 0) target = "https:" + target;
     if (target.indexOf("http") !== 0) target = "https://voe.sx/" + target.replace(/^\/+/, "");
-    html = await fetchEmbedHtml(target);
+    try { html = await fetchEmbedHtml(target); } catch (e) {}
   }
   let raw = null;
   const m = html.match(/<script[^>]*type="application\/json"[^>]*>([\s\S]*?)<\/script>/i);

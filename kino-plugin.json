@@ -1,7 +1,7 @@
 {
   "id": "doramasyt",
   "name": "DoramasYT",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "apiVersion": 14,
   "entry": "plugin.js",
   "description": "Doramas y películas en español desde doramasyt.com",
@@ -39,7 +39,7 @@
     "episodes",
     "resolve"
   ],
-  "browser": true,
+  "browser": "pages",
   "streamHosts": "any",
   "color": "#E50914"
 }
