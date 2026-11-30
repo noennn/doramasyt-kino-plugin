@@ -1,5 +1,6 @@
 const BASE = "https://www.doramasyt.com";
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+const CAPTURE_MATCH = "m3u8|mpd|mp4|master\\.txt|videoplayback|/hls/|\\.ts(?:[?#]|$)";
 
 function absUrl(u) {
   if (!u) return u;
@@ -281,10 +282,21 @@ async function directExtract(name, embedUrl) {
   return null;
 }
 
+function mediaScore(item) {
+  const u = ((item && item.url) || "").toLowerCase();
+  if (u.indexOf("master.m3u8") !== -1) return 0;
+  if (u.indexOf(".m3u8") !== -1) return 1;
+  if (u.indexOf(".mpd") !== -1) return 2;
+  if (u.indexOf("master.txt") !== -1 || u.indexOf("videoplayback") !== -1 || u.indexOf("/hls/") !== -1) return 3;
+  if (u.indexOf(".mp4") !== -1) return 4;
+  if (u.indexOf(".ts") !== -1) return 5;
+  return 6;
+}
+
 function mediaStream(page) {
   const media = (page && page.media) ? page.media : [];
   if (!media.length) throw kino.error("timeout", "no media");
-  const first = media[0];
+  const first = media.slice().sort((a, b) => mediaScore(a) - mediaScore(b))[0];
   const stream = { url: first.url, headers: first.headers || {} };
   if (first.mime) stream.mime = first.mime;
   if (page.subtitles && page.subtitles.length) {
@@ -324,13 +336,13 @@ async function resolveServer(srv, deadline) {
     if (directErr) throw kino.error("unavailable", "embed fetch failed");
     const left = Math.max(1000, Math.min(25000, deadline - Date.now()));
     try {
-      return mediaStream(await kino.browser.capture(repro.iframe, { timeoutMs: left }));
+      return mediaStream(await kino.browser.capture(repro.iframe, { timeoutMs: left, match: CAPTURE_MATCH, headers: { "Referer": repro.url } }));
     } catch (e) {
       if (e.code !== "blocked" && e.code !== "unavailable") throw e;
     }
   }
   const left2 = Math.max(1000, Math.min(25000, deadline - Date.now()));
-  return mediaStream(await kino.browser.capture(repro.url, { timeoutMs: left2 }));
+  return mediaStream(await kino.browser.capture(repro.url, { timeoutMs: left2, match: CAPTURE_MATCH }));
 }
 
 export async function resolve(ref) {
@@ -360,10 +372,10 @@ export async function resolve(ref) {
 
   const priority = (s) => {
     const n = (s.name || "").toLowerCase();
-    if (n.indexOf("mp4upload") !== -1) return 0;
-    if (n.indexOf("mixdrop") !== -1) return 1;
-    if (n.indexOf("voe") !== -1) return 2;
-    if (n.indexOf("filemoon") !== -1) return 3;
+    if (n.indexOf("filemoon") !== -1) return 0;
+    if (n.indexOf("voe") !== -1) return 1;
+    if (n.indexOf("mp4upload") !== -1) return 2;
+    if (n.indexOf("mixdrop") !== -1) return 3;
     if (n.indexOf("listeamed") !== -1) return 4;
     if (n.indexOf("doodstream") !== -1) return 5;
     if (n.indexOf("ok") !== -1) return 6;
