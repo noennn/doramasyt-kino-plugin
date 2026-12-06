@@ -119,9 +119,29 @@ function parseServers(html) {
   return out.map((s, i) => ({ id: String(i), enc: s.enc, name: s.name || ("Servidor " + (i + 1)) }));
 }
 
+async function withCast(series) {
+  try {
+    const meta = await kino.meta({ type: "series", title: series.title });
+    const names = meta && Array.isArray(meta.cast) ? meta.cast.map((c) => c && c.name).filter(Boolean).slice(0, 5) : [];
+    if (names.length) {
+      series.overview = ((series.overview ? series.overview + " " : "") + "⭐ " + names.join(", ")).trim();
+    }
+  } catch (e) {}
+  return series;
+}
+
+export async function details(ref) {
+  const slug = String(ref || "").replace(/^https?:\/\/www\.doramasyt\.com\/dorama\//, "").replace(/^\//, "").split("/")[0];
+  const html = await fetchText("/dorama/" + encodeURIComponent(slug));
+  const series = await withCast(parseSeriesInfo(html, slug));
+  const out = { title: series.title, poster: series.poster };
+  if (series.overview) out.overview = series.overview;
+  return out;
+}
+
 export async function episodes(ref) {
   const html = await fetchText("/dorama/" + encodeURIComponent(ref));
-  const series = parseSeriesInfo(html, ref);
+  const series = await withCast(parseSeriesInfo(html, ref));
   const tokenM = html.match(/csrf-token"\s+content="([^"]+)"/);
   const token = tokenM ? tokenM[1] : "";
   const ajaxM = html.match(/data-ajax="([^"]+)"/);
