@@ -33,7 +33,9 @@ function parseCards(html) {
     const typeM = block.match(/<span[^>]*>([^<]+)<\/span>/);
     const typeText = typeM ? typeM[1] : "";
     const kind = /pel[ií]cula/i.test(typeText) ? "movie" : "series";
-    out.push({ id: slug, ref: slug, title, poster, kind });
+    const item = { id: slug, ref: slug, title, poster, kind };
+    if (kind === "series") item.open = { screen: { route: "dorama", args: { slug } } };
+    out.push(item);
   }
   if (out.length === 0) {
     const links = html.match(/https:\/\/www\.doramasyt\.com\/dorama\/[a-z0-9-]+/g) || [];
@@ -41,7 +43,7 @@ function parseCards(html) {
       const slug = u.split("/").pop();
       if (seen.has(slug)) continue;
       seen.add(slug);
-      out.push({ id: slug, ref: slug, title: slug, kind: "series" });
+      out.push({ id: slug, ref: slug, title: slug, kind: "series", open: { screen: { route: "dorama", args: { slug } } } });
     }
   }
   return out;
@@ -138,6 +140,31 @@ export async function details(ref) {
   const out = { title: series.title, poster: series.poster };
   if (series.overview) out.overview = series.overview;
   return out;
+}
+
+export async function screen({ route, args } = {}) {
+  const p = (route && route.params) || {};
+  const slug =
+    p.slug || p.ref ||
+    (p.args && (p.args.slug || p.args.ref)) ||
+    (args && (args.slug || args.ref)) ||
+    ((route && route.args && (route.args.slug || route.args.ref)) || "");
+  const html = await fetchText("/dorama/" + encodeURIComponent(slug));
+  const info = await withCast(parseSeriesInfo(html, slug));
+  const children = [{ type: "Text", text: info.title, style: "h1" }];
+  if (info.poster) children.push({ type: "Image", url: info.poster, width: 200, height: 320, borderRadius: "small" });
+  children.push({
+    type: "Button",
+    label: "▶ Ver episodios",
+    variant: "primary",
+    onTap: { go: { title: { ref: slug, kind: "series", id: slug, title: info.title } } },
+  });
+  if (info.overview) children.push({ type: "Text", text: info.overview });
+  return { type: "SingleChildScrollView", children: [{ type: "Column", padding: 16, gap: 12, children }] };
+}
+
+export async function screenEvent() {
+  return null;
 }
 
 export async function episodes(ref) {
