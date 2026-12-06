@@ -125,6 +125,7 @@ async function withCast(series) {
     const names = meta && Array.isArray(meta.cast) ? meta.cast.map((c) => c && c.name).filter(Boolean).slice(0, 5) : [];
     if (names.length) {
       series.overview = ((series.overview ? series.overview + " " : "") + "⭐ " + names.join(", ")).trim();
+      series.title += " ⭐ " + names[0];
     }
   } catch (e) {}
   return series;
