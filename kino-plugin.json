@@ -1,7 +1,7 @@
 {
   "id": "doramasyt",
   "name": "DoramasYT",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "apiVersion": 14,
   "entry": "plugin.js",
   "description": "Doramas y películas en español desde doramasyt.com",
