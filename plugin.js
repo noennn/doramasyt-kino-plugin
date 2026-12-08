@@ -305,8 +305,25 @@ async function voeExtract(embedUrl) {
   return null;
 }
 
+async function okExtract(embedUrl) {
+  const html = await fetchEmbedHtml(embedUrl);
+  const text = String(html || "")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&")
+    .replace(/\\u0026/g, "&")
+    .replace(/\\\//g, "/")
+    .replace(/\\"/g, '"');
+  const m = text.match(/"hlsManifestUrl"\s*:\s*"(https?:\/\/[^"]+)"/i);
+  if (m) return { url: m[1], mime: "application/vnd.apple.mpegurl", headers: { "Referer": embedUrl, "User-Agent": UA } };
+  const m2 = text.match(/(https?:\/\/[^\s"'<>]+\.m3u8\?[^\s"'<>]*cmd=videoPlayerCdn[^\s"'<>]*)/i);
+  if (m2) return { url: m2[1], mime: "application/vnd.apple.mpegurl", headers: { "Referer": embedUrl, "User-Agent": UA } };
+  return null;
+}
+
 async function directExtract(name, embedUrl) {
   const n = (name || "").toLowerCase();
+  const host = ((String(embedUrl || "").match(/https?:\/\/([^/]+)/i) || [])[1] || "").toLowerCase();
+  if (host.indexOf("ok.ru") !== -1) return await okExtract(embedUrl);
   if (n.indexOf("voe") !== -1) return await voeExtract(embedUrl);
   if (n.indexOf("mp4upload") !== -1) {
     const html = await fetchEmbedHtml(embedUrl);
@@ -353,7 +370,7 @@ function mediaStream(page) {
 }
 
 function deadEmbed(url) {
-  return /\/\/(www\.)?(uqload\.to|luluvdo\.com|mixdrop\.is)\//i.test(url);
+  return /\/\/(www\.)?(uqload\.to|luluvdo\.com|mixdrop\.is|listeamed\.net|swhoi\.com)\//i.test(url);
 }
 
 async function reproductorIframe(srv) {
@@ -419,13 +436,13 @@ export async function resolve(ref) {
 
   const priority = (s) => {
     const n = (s.name || "").toLowerCase();
-    if (n.indexOf("filemoon") !== -1) return 0;
-    if (n.indexOf("voe") !== -1) return 1;
-    if (n.indexOf("mp4upload") !== -1) return 2;
-    if (n.indexOf("mixdrop") !== -1) return 3;
-    if (n.indexOf("listeamed") !== -1) return 4;
-    if (n.indexOf("doodstream") !== -1) return 5;
-    if (n.indexOf("ok") !== -1) return 6;
+    if (n.indexOf("ok") !== -1) return 0;
+    if (n.indexOf("filemoon") !== -1) return 1;
+    if (n.indexOf("voe") !== -1) return 2;
+    if (n.indexOf("mp4upload") !== -1) return 3;
+    if (n.indexOf("mixdrop") !== -1) return 4;
+    if (n.indexOf("listeamed") !== -1) return 5;
+    if (n.indexOf("doodstream") !== -1) return 6;
     if (n.indexOf("swhoi") !== -1) return 7;
     if (n.indexOf("uqload") !== -1) return 8;
     if (n.indexOf("luluvdo") !== -1) return 9;
