@@ -148,8 +148,9 @@ export async function screen({ route, args } = {}) {
     (p.args && (p.args.slug || p.args.ref)) ||
     (args && (args.slug || args.ref)) ||
     ((route && route.args && (route.args.slug || route.args.ref)) || "");
-  const html = await fetchText("/dorama/" + encodeURIComponent(slug));
-  const info = await withCast(parseSeriesInfo(html, slug));
+  const html = await fetchText("/dorama/" + encodeURIComponent(slug)).catch(() => "");
+  const fallbackTitle = slug ? slug.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : "DoramasYT";
+  const info = await withCast(html ? parseSeriesInfo(html, slug) : { title: fallbackTitle, poster: undefined, overview: undefined });
   const children = [{ type: "Text", text: info.title, style: "h1" }];
   if (info.poster) children.push({ type: "Image", url: info.poster, width: 200, height: 320, borderRadius: "small" });
   children.push({
